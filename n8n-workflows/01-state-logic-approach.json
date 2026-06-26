@@ -1,0 +1,788 @@
+{
+  "name": "PGR State Machine — Native n8n Attempt",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ⚠️ CRITICAL GAP #1 — No State Store\n\nBefore ANY row below can run, we need to answer:\n**\"What state is complaint-001 in RIGHT NOW?\"**\n\n❌ n8n has no state store — there is no built-in node that maps `entityId → currentState`\n❌ Without a database READ before every row, the **caller controls what state they claim**\n❌ A buggy or malicious caller can send `currentState: PENDINGATLME` when the real state is INIT — and n8n will accept it\n\n**Fix:** Add a Postgres READ node before every row → but then **Postgres is your state engine, not n8n**",
+        "height": 220,
+        "width": 1220,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, -260],
+      "id": "sticky-gap1",
+      "name": "CRITICAL GAP 1"
+    },
+    {
+      "parameters": {
+        "content": "## ⚠️ CRITICAL GAP #2 — No Loops\n\nPGR has cycles:\n- REJECTED → REOPEN → **PENDINGFORASSIGNMENT** (same state as after APPLY)\n- RESOLVED → REOPEN → **PENDINGFORASSIGNMENT**\n- PENDINGATLME → REASSIGN → PENDINGFORREASSIGNMENT → ASSIGN → **PENDINGATLME**\n\n❌ n8n executions are a DAG — **loops are architecturally impossible**\n❌ Workaround: duplicate state nodes for every path (see graph_based.json — PENDINGFORASSIGNMENT appears 3×, PENDINGATLME 2×)\n❌ 7 real states → 21 Code nodes in the best attempt",
+        "height": 200,
+        "width": 1220,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, -40],
+      "id": "sticky-gap2",
+      "name": "CRITICAL GAP 2"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: START\nisStartState: true | SLA: none\nNo RBAC — anyone can APPLY",
+        "height": 100,
+        "width": 220,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 200],
+      "id": "label-s0",
+      "name": "Label START"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s0-1", "name": "stateName", "value": "START", "type": "string"},
+            {"id": "s0-2", "name": "applicationStatus", "value": "null (initial)", "type": "string"},
+            {"id": "s0-3", "name": "isStartState", "value": true, "type": "boolean"},
+            {"id": "s0-4", "name": "isTerminalState", "value": false, "type": "boolean"},
+            {"id": "s0-5", "name": "slaMs", "value": "none", "type": "string"},
+            {"id": "s0-6", "name": "businessServiceSla", "value": "432000000ms (120 hours)", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 200],
+      "id": "s0-config",
+      "name": "STATE_CONFIG: START"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "APPLY", "operator": {"type": "string", "operation": "equals"}, "id": "s0-r1"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "APPLY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [300, 200],
+      "id": "s0-actions",
+      "name": "VALID_ACTIONS: START"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s0a1-1", "name": "action", "value": "APPLY", "type": "string"},
+            {"id": "s0a1-2", "name": "nextState", "value": "PENDINGFORASSIGNMENT", "type": "string"},
+            {"id": "s0a1-3", "name": "allowedRoles", "value": "CITIZEN, CSR, EMPLOYEE", "type": "string"},
+            {"id": "s0a1-4", "name": "rbacEnforced", "value": "❌ NO — nothing here checks the caller's JWT roles", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 200],
+      "id": "s0-a1",
+      "name": "ACTION: APPLY → PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: PENDINGFORASSIGNMENT\nSLA: none | isTerminal: false\nValid actions: ASSIGN (GRO/DGRO/EMPLOYEE), REJECT (GRO/DGRO/EMPLOYEE)",
+        "height": 110,
+        "width": 220,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 440],
+      "id": "label-s1",
+      "name": "Label PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s1-1", "name": "stateName", "value": "PENDINGFORASSIGNMENT", "type": "string"},
+            {"id": "s1-2", "name": "applicationStatus", "value": "PENDINGFORASSIGNMENT", "type": "string"},
+            {"id": "s1-3", "name": "isStartState", "value": false, "type": "boolean"},
+            {"id": "s1-4", "name": "isTerminalState", "value": false, "type": "boolean"},
+            {"id": "s1-5", "name": "isStateUpdatable", "value": false, "type": "boolean"},
+            {"id": "s1-6", "name": "slaMs", "value": "none", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 440],
+      "id": "s1-config",
+      "name": "STATE_CONFIG: PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "ASSIGN", "operator": {"type": "string", "operation": "equals"}, "id": "s1-r1"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ASSIGN"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "REJECT", "operator": {"type": "string", "operation": "equals"}, "id": "s1-r2"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REJECT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [300, 440],
+      "id": "s1-actions",
+      "name": "VALID_ACTIONS: PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s1a1-1", "name": "action", "value": "ASSIGN", "type": "string"},
+            {"id": "s1a1-2", "name": "nextState", "value": "PENDINGATLME", "type": "string"},
+            {"id": "s1a1-3", "name": "allowedRoles", "value": "GRO, DGRO, EMPLOYEE", "type": "string"},
+            {"id": "s1a1-4", "name": "requiresAssignee", "value": true, "type": "boolean"},
+            {"id": "s1a1-5", "name": "rbacEnforced", "value": "❌ NO — nothing here checks the caller's JWT roles", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 400],
+      "id": "s1-a1",
+      "name": "ACTION: ASSIGN → PENDINGATLME"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s1a2-1", "name": "action", "value": "REJECT", "type": "string"},
+            {"id": "s1a2-2", "name": "nextState", "value": "REJECTED", "type": "string"},
+            {"id": "s1a2-3", "name": "allowedRoles", "value": "GRO, DGRO, EMPLOYEE", "type": "string"},
+            {"id": "s1a2-4", "name": "requiresComment", "value": true, "type": "boolean"},
+            {"id": "s1a2-5", "name": "rbacEnforced", "value": "❌ NO — nothing here checks the caller's JWT roles", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 500],
+      "id": "s1-a2",
+      "name": "ACTION: REJECT → REJECTED"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: PENDINGATLME\nSLA: 300000ms (5 min in test, real = hours)\nValid actions: REASSIGN (PGR_LME/EMPLOYEE), RESOLVE (PGR_LME/EMPLOYEE)",
+        "height": 110,
+        "width": 220,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 680],
+      "id": "label-s2",
+      "name": "Label PENDINGATLME"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s2-1", "name": "stateName", "value": "PENDINGATLME", "type": "string"},
+            {"id": "s2-2", "name": "applicationStatus", "value": "PENDINGATLME", "type": "string"},
+            {"id": "s2-3", "name": "isStartState", "value": false, "type": "boolean"},
+            {"id": "s2-4", "name": "isTerminalState", "value": false, "type": "boolean"},
+            {"id": "s2-5", "name": "slaMs", "value": 300000, "type": "number"},
+            {"id": "s2-6", "name": "slaHuman", "value": "5 minutes (test config)", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 680],
+      "id": "s2-config",
+      "name": "STATE_CONFIG: PENDINGATLME"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "REASSIGN", "operator": {"type": "string", "operation": "equals"}, "id": "s2-r1"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REASSIGN"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "RESOLVE", "operator": {"type": "string", "operation": "equals"}, "id": "s2-r2"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESOLVE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [300, 680],
+      "id": "s2-actions",
+      "name": "VALID_ACTIONS: PENDINGATLME"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s2a1-1", "name": "action", "value": "REASSIGN", "type": "string"},
+            {"id": "s2a1-2", "name": "nextState", "value": "PENDINGFORREASSIGNMENT", "type": "string"},
+            {"id": "s2a1-3", "name": "allowedRoles", "value": "PGR_LME, EMPLOYEE", "type": "string"},
+            {"id": "s2a1-4", "name": "rbacEnforced", "value": "❌ NO — nothing here checks the caller's JWT roles", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 640],
+      "id": "s2-a1",
+      "name": "ACTION: REASSIGN → PENDINGFORREASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s2a2-1", "name": "action", "value": "RESOLVE", "type": "string"},
+            {"id": "s2a2-2", "name": "nextState", "value": "RESOLVED", "type": "string"},
+            {"id": "s2a2-3", "name": "allowedRoles", "value": "PGR_LME, EMPLOYEE", "type": "string"},
+            {"id": "s2a2-4", "name": "rbacEnforced", "value": "❌ NO — nothing here checks the caller's JWT roles", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 740],
+      "id": "s2-a2",
+      "name": "ACTION: RESOLVE → RESOLVED"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: PENDINGFORREASSIGNMENT\nSLA: 300000ms\nValid actions: REJECT (GRO/DGRO), ASSIGN (GRO/DGRO)",
+        "height": 100,
+        "width": 220,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 920],
+      "id": "label-s3",
+      "name": "Label PENDINGFORREASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s3-1", "name": "stateName", "value": "PENDINGFORREASSIGNMENT", "type": "string"},
+            {"id": "s3-2", "name": "applicationStatus", "value": "PENDINGFORREASSIGNMENT", "type": "string"},
+            {"id": "s3-3", "name": "isStartState", "value": false, "type": "boolean"},
+            {"id": "s3-4", "name": "isTerminalState", "value": false, "type": "boolean"},
+            {"id": "s3-5", "name": "slaMs", "value": 300000, "type": "number"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 920],
+      "id": "s3-config",
+      "name": "STATE_CONFIG: PENDINGFORREASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "REJECT", "operator": {"type": "string", "operation": "equals"}, "id": "s3-r1"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REJECT"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "ASSIGN", "operator": {"type": "string", "operation": "equals"}, "id": "s3-r2"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ASSIGN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [300, 920],
+      "id": "s3-actions",
+      "name": "VALID_ACTIONS: PENDINGFORREASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s3a1-1", "name": "action", "value": "REJECT", "type": "string"},
+            {"id": "s3a1-2", "name": "nextState", "value": "REJECTED", "type": "string"},
+            {"id": "s3a1-3", "name": "allowedRoles", "value": "GRO, DGRO", "type": "string"},
+            {"id": "s3a1-4", "name": "rbacEnforced", "value": "❌ NO", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 880],
+      "id": "s3-a1",
+      "name": "ACTION: REJECT → REJECTED"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s3a2-1", "name": "action", "value": "ASSIGN", "type": "string"},
+            {"id": "s3a2-2", "name": "nextState", "value": "PENDINGATLME", "type": "string"},
+            {"id": "s3a2-3", "name": "allowedRoles", "value": "GRO, DGRO", "type": "string"},
+            {"id": "s3a2-4", "name": "rbacEnforced", "value": "❌ NO", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 980],
+      "id": "s3-a2",
+      "name": "ACTION: ASSIGN → PENDINGATLME"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: REJECTED (TERMINAL)\nSLA: 300000ms\nValid actions: REOPEN (CITIZEN/CSR/EMPLOYEE), RATE (CITIZEN)",
+        "height": 100,
+        "width": 220,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 1160],
+      "id": "label-s4",
+      "name": "Label REJECTED"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s4-1", "name": "stateName", "value": "REJECTED", "type": "string"},
+            {"id": "s4-2", "name": "applicationStatus", "value": "REJECTED", "type": "string"},
+            {"id": "s4-3", "name": "isStartState", "value": false, "type": "boolean"},
+            {"id": "s4-4", "name": "isTerminalState", "value": true, "type": "boolean"},
+            {"id": "s4-5", "name": "slaMs", "value": 300000, "type": "number"},
+            {"id": "s4-6", "name": "note", "value": "Terminal but has exit actions (REOPEN, RATE)", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 1160],
+      "id": "s4-config",
+      "name": "STATE_CONFIG: REJECTED"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "REOPEN", "operator": {"type": "string", "operation": "equals"}, "id": "s4-r1"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REOPEN"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "RATE", "operator": {"type": "string", "operation": "equals"}, "id": "s4-r2"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RATE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [300, 1160],
+      "id": "s4-actions",
+      "name": "VALID_ACTIONS: REJECTED"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s4a1-1", "name": "action", "value": "REOPEN", "type": "string"},
+            {"id": "s4a1-2", "name": "nextState", "value": "PENDINGFORASSIGNMENT", "type": "string"},
+            {"id": "s4a1-3", "name": "allowedRoles", "value": "CITIZEN, CSR, EMPLOYEE", "type": "string"},
+            {"id": "s4a1-4", "name": "loopNote", "value": "⚠️ LOOPS BACK — n8n cannot represent this without duplicating state nodes", "type": "string"},
+            {"id": "s4a1-5", "name": "rbacEnforced", "value": "❌ NO", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 1120],
+      "id": "s4-a1",
+      "name": "ACTION: REOPEN → PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s4a2-1", "name": "action", "value": "RATE", "type": "string"},
+            {"id": "s4a2-2", "name": "nextState", "value": "CLOSEDAFTERREJECTION", "type": "string"},
+            {"id": "s4a2-3", "name": "allowedRoles", "value": "CITIZEN", "type": "string"},
+            {"id": "s4a2-4", "name": "rbacEnforced", "value": "❌ NO", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 1220],
+      "id": "s4-a2",
+      "name": "ACTION: RATE → CLOSEDAFTERREJECTION"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: RESOLVED (TERMINAL)\nSLA: 300000ms\nValid actions: RATE (CITIZEN), REOPEN (CITIZEN/CSR/EMPLOYEE)",
+        "height": 100,
+        "width": 220,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 1400],
+      "id": "label-s5",
+      "name": "Label RESOLVED"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s5-1", "name": "stateName", "value": "RESOLVED", "type": "string"},
+            {"id": "s5-2", "name": "applicationStatus", "value": "RESOLVED", "type": "string"},
+            {"id": "s5-3", "name": "isStartState", "value": false, "type": "boolean"},
+            {"id": "s5-4", "name": "isTerminalState", "value": true, "type": "boolean"},
+            {"id": "s5-5", "name": "slaMs", "value": 300000, "type": "number"},
+            {"id": "s5-6", "name": "note", "value": "Terminal but has exit actions (RATE, REOPEN)", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 1400],
+      "id": "s5-config",
+      "name": "STATE_CONFIG: RESOLVED"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "RATE", "operator": {"type": "string", "operation": "equals"}, "id": "s5-r1"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RATE"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 3},
+                "conditions": [{"leftValue": "={{ $json.action }}", "rightValue": "REOPEN", "operator": {"type": "string", "operation": "equals"}, "id": "s5-r2"}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REOPEN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [300, 1400],
+      "id": "s5-actions",
+      "name": "VALID_ACTIONS: RESOLVED"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s5a1-1", "name": "action", "value": "RATE", "type": "string"},
+            {"id": "s5a1-2", "name": "nextState", "value": "CLOSEDAFTERRESOLUTION", "type": "string"},
+            {"id": "s5a1-3", "name": "allowedRoles", "value": "CITIZEN", "type": "string"},
+            {"id": "s5a1-4", "name": "rbacEnforced", "value": "❌ NO", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 1360],
+      "id": "s5-a1",
+      "name": "ACTION: RATE → CLOSEDAFTERRESOLUTION"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s5a2-1", "name": "action", "value": "REOPEN", "type": "string"},
+            {"id": "s5a2-2", "name": "nextState", "value": "PENDINGFORASSIGNMENT", "type": "string"},
+            {"id": "s5a2-3", "name": "allowedRoles", "value": "CITIZEN, CSR, EMPLOYEE", "type": "string"},
+            {"id": "s5a2-4", "name": "loopNote", "value": "⚠️ LOOPS BACK — n8n cannot represent this without duplicating state nodes", "type": "string"},
+            {"id": "s5a2-5", "name": "rbacEnforced", "value": "❌ NO", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [600, 1460],
+      "id": "s5-a2",
+      "name": "ACTION: REOPEN → PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: CLOSEDAFTERREJECTION\nisTerminal: true | No further actions\nSLA: none",
+        "height": 90,
+        "width": 220,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 1640],
+      "id": "label-s6",
+      "name": "Label CLOSEDAFTERREJECTION"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s6-1", "name": "stateName", "value": "CLOSEDAFTERREJECTION", "type": "string"},
+            {"id": "s6-2", "name": "applicationStatus", "value": "CLOSEDAFTERREJECTION", "type": "string"},
+            {"id": "s6-3", "name": "isTerminalState", "value": true, "type": "boolean"},
+            {"id": "s6-4", "name": "validActions", "value": "NONE — end of lifecycle", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 1640],
+      "id": "s6-config",
+      "name": "STATE_CONFIG: CLOSEDAFTERREJECTION (TERMINAL)"
+    },
+    {
+      "parameters": {
+        "content": "### STATE: CLOSEDAFTERRESOLUTION\nisTerminal: true | No further actions\nSLA: none",
+        "height": 90,
+        "width": 220,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 1800],
+      "id": "label-s7",
+      "name": "Label CLOSEDAFTERRESOLUTION"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "s7-1", "name": "stateName", "value": "CLOSEDAFTERRESOLUTION", "type": "string"},
+            {"id": "s7-2", "name": "applicationStatus", "value": "CLOSEDAFTERRESOLUTION", "type": "string"},
+            {"id": "s7-3", "name": "isTerminalState", "value": true, "type": "boolean"},
+            {"id": "s7-4", "name": "validActions", "value": "NONE — end of lifecycle", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 1800],
+      "id": "s7-config",
+      "name": "STATE_CONFIG: CLOSEDAFTERRESOLUTION (TERMINAL)"
+    },
+    {
+      "parameters": {
+        "content": "## ⚠️ CRITICAL GAP #3 — No RBAC Enforcement\n\nEvery ACTION node above lists `allowedRoles` — but **nothing here reads or validates the caller's JWT token**.\n\nTo enforce roles you need a Code node that:\n1. Parses the Authorization header\n2. Decodes the JWT\n3. Checks the user's roles against `allowedRoles`\n4. Throws an error if not authorized\n\n❌ That Code node is not here\n❌ Every time roles change, you redeploy JavaScript\n✅ DIGIT does this automatically from the process definition — no code, no deployment",
+        "height": 220,
+        "width": 500,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1000, 200],
+      "id": "sticky-gap3",
+      "name": "CRITICAL GAP 3"
+    },
+    {
+      "parameters": {
+        "content": "## ⚠️ CRITICAL GAP #4 — No SLA Enforcement\n\nSLA values are stored as data in STATE_CONFIG nodes above — but **nothing triggers when an SLA is breached**.\n\nTo enforce SLAs you need:\n1. A separate Cron workflow that runs on schedule\n2. That Cron workflow queries a database for complaints where `enteredStateAt + slaMs < now()`\n3. For each overdue complaint, it triggers an escalation\n\n❌ That Cron workflow + database is not part of n8n's state machine\n❌ If n8n is down during the SLA breach window, the escalation is missed (no retry)\n✅ DIGIT's SLA engine runs independently and retries missed escalations",
+        "height": 220,
+        "width": 500,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1000, 480],
+      "id": "sticky-gap4",
+      "name": "CRITICAL GAP 4"
+    },
+    {
+      "parameters": {
+        "content": "## ⚠️ CRITICAL GAP #5 — No Queryable State\n\nAfter running this workflow for 1000 complaints, you cannot ask:\n- \"How many complaints are in PENDINGATLME right now?\"\n- \"Which complaints have breached SLA?\"\n- \"Show me all complaints assigned to officer X\"\n\n❌ n8n Executions are indexed by: status, date, workflow name\n❌ They are NOT indexed by: businessId, currentState, assignee, tenantId\n\n**In DIGIT — one API call:**\n`GET /egov-wf/process/_search?businessService=PGR&state=PENDINGATLME`\n\n**In n8n — impossible** without a separate database you maintain yourself.\nAnd if you add that database, the database is the state engine, not n8n.",
+        "height": 260,
+        "width": 500,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1000, 760],
+      "id": "sticky-gap5",
+      "name": "CRITICAL GAP 5"
+    },
+    {
+      "parameters": {
+        "content": "## ⚠️ CRITICAL GAP #6 — Audit Trail Retention\n\nEvery transition that runs creates an n8n execution record.\nThat record contains the audit data (who did what, when).\n\n❌ Default `EXECUTIONS_DATA_MAX_AGE` = **336 hours (14 days)**\n❌ After 14 days, the audit trail for every complaint is automatically deleted\n❌ n8n Cloud: 7 days (Starter), 30 days (Pro)\n\n**Government requirement:** 7-year audit trail retention\n\n✅ DIGIT writes audit records to its own database — retained indefinitely, queryable by complaint ID, independent of execution history",
+        "height": 220,
+        "width": 500,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1000, 1080],
+      "id": "sticky-gap6",
+      "name": "CRITICAL GAP 6"
+    }
+  ],
+  "connections": {
+    "STATE_CONFIG: START": {
+      "main": [[{"node": "VALID_ACTIONS: START", "type": "main", "index": 0}]]
+    },
+    "VALID_ACTIONS: START": {
+      "main": [[{"node": "ACTION: APPLY → PENDINGFORASSIGNMENT", "type": "main", "index": 0}]]
+    },
+    "STATE_CONFIG: PENDINGFORASSIGNMENT": {
+      "main": [[{"node": "VALID_ACTIONS: PENDINGFORASSIGNMENT", "type": "main", "index": 0}]]
+    },
+    "VALID_ACTIONS: PENDINGFORASSIGNMENT": {
+      "main": [
+        [{"node": "ACTION: ASSIGN → PENDINGATLME", "type": "main", "index": 0}],
+        [{"node": "ACTION: REJECT → REJECTED", "type": "main", "index": 0}]
+      ]
+    },
+    "STATE_CONFIG: PENDINGATLME": {
+      "main": [[{"node": "VALID_ACTIONS: PENDINGATLME", "type": "main", "index": 0}]]
+    },
+    "VALID_ACTIONS: PENDINGATLME": {
+      "main": [
+        [{"node": "ACTION: REASSIGN → PENDINGFORREASSIGNMENT", "type": "main", "index": 0}],
+        [{"node": "ACTION: RESOLVE → RESOLVED", "type": "main", "index": 0}]
+      ]
+    },
+    "STATE_CONFIG: PENDINGFORREASSIGNMENT": {
+      "main": [[{"node": "VALID_ACTIONS: PENDINGFORREASSIGNMENT", "type": "main", "index": 0}]]
+    },
+    "VALID_ACTIONS: PENDINGFORREASSIGNMENT": {
+      "main": [
+        [{"node": "ACTION: REJECT → REJECTED", "type": "main", "index": 0}],
+        [{"node": "ACTION: ASSIGN → PENDINGATLME", "type": "main", "index": 0}]
+      ]
+    },
+    "STATE_CONFIG: REJECTED": {
+      "main": [[{"node": "VALID_ACTIONS: REJECTED", "type": "main", "index": 0}]]
+    },
+    "VALID_ACTIONS: REJECTED": {
+      "main": [
+        [{"node": "ACTION: REOPEN → PENDINGFORASSIGNMENT", "type": "main", "index": 0}],
+        [{"node": "ACTION: RATE → CLOSEDAFTERREJECTION", "type": "main", "index": 0}]
+      ]
+    },
+    "STATE_CONFIG: RESOLVED": {
+      "main": [[{"node": "VALID_ACTIONS: RESOLVED", "type": "main", "index": 0}]]
+    },
+    "VALID_ACTIONS: RESOLVED": {
+      "main": [
+        [{"node": "ACTION: RATE → CLOSEDAFTERRESOLUTION", "type": "main", "index": 0}],
+        [{"node": "ACTION: REOPEN → PENDINGFORASSIGNMENT", "type": "main", "index": 0}]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": null
+}

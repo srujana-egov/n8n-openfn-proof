@@ -1,0 +1,1098 @@
+{
+  "name": "PGR67 \u2014 Wait Node Approach",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Wait Node Approach \u2014 One Long-Running Execution Per Complaint\n\nEach complaint is ONE n8n execution that stays open for the complaint's entire lifetime.\nThe execution pauses at each Wait node until a human resumes it via webhook.\n\n**This is the most convincing-looking n8n approach. It still fails.**",
+        "height": 160,
+        "width": 1400,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -3200,
+        -1100
+      ],
+      "id": "s-header",
+      "name": "Header"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c GAP 1 \u2014 Cannot Query State\n\n1000 complaints in PENDINGATLME.\nQuery: *\"Show me all of them.\"*\n\nn8n Executions filter options:\n- Status (waiting / running / error)\n- Date range\n- Workflow name\n\n**No filter for: which Wait node the execution is paused at.**\n\nYou cannot answer this query.",
+        "height": 240,
+        "width": 340,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1800,
+        -1100
+      ],
+      "id": "s-gap1",
+      "name": "Gap1"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c GAP 2 \u2014 Scale\n\n1,000 complaints = **1,000 simultaneously open n8n executions**, each consuming memory and a DB row.\n\nn8n is built for trigger \u2192 process \u2192 done.\nIt is not built to hold 1,000 executions open for weeks.\n\nDefault concurrent execution limit: **20**.\nYour 1,000 complaints queue behind each other.",
+        "height": 240,
+        "width": 340,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1420,
+        -1100
+      ],
+      "id": "s-gap2",
+      "name": "Gap2"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c GAP 3 \u2014 Resume URL Instability\n\nEach Wait node generates a **unique resume URL**:\n`/webhook-waiting/{executionId}/{waitNodeId}`\n\nThis URL changes at every Wait node.\nThe caller must store the current resume URL after every state change.\n\n**Who stores it?** Your application.\n**n8n does not provide a stable per-complaint URL.**\nYou have rebuilt URL state management outside n8n.",
+        "height": 240,
+        "width": 340,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -1100
+      ],
+      "id": "s-gap3",
+      "name": "Gap3"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c GAP 4 \u2014 Execution Pruning\n\nDefault: `EXECUTIONS_DATA_MAX_AGE = 336h` **(14 days)**\n\nA complaint open for 20 days has its execution **automatically deleted** by n8n's pruning job \u2014 mid-lifecycle.\n\nn8n Cloud:\n- Starter: 7 days\n- Pro: 30 days\n\nGovernment retention requirement: **7 years**.",
+        "height": 240,
+        "width": 340,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        -1100
+      ],
+      "id": "s-gap4",
+      "name": "Gap4"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c GAP 5 \u2014 Loops Impossible\n\nREOPEN from RESOLVED/REJECTED must go back to PENDINGFORASSIGNMENT.\n\nn8n executions are a **DAG \u2014 no cycles allowed**.\n\nWorkaround: duplicate state nodes for every path that revisits a state.\n\nSee the dead-end branches below marked \u274c.\nEach dead end requires a new parallel execution \u2014 destroying the \"one execution per complaint\" model.",
+        "height": 240,
+        "width": 340,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -280,
+        -1100
+      ],
+      "id": "s-gap5",
+      "name": "Gap5"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pgr/complaints/_create",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -3200,
+        0
+      ],
+      "id": "wh-create",
+      "name": "POST /pgr/complaints/_create",
+      "webhookId": "pgr-wait-create-001"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ni-1",
+              "name": "businessId",
+              "value": "={{ $json.body.businessId }}",
+              "type": "string"
+            },
+            {
+              "id": "ni-2",
+              "name": "tenantId",
+              "value": "={{ $json.body.tenantId }}",
+              "type": "string"
+            },
+            {
+              "id": "ni-3",
+              "name": "action",
+              "value": "APPLY",
+              "type": "string"
+            },
+            {
+              "id": "ni-4",
+              "name": "citizenId",
+              "value": "={{ $json.body.citizenId }}",
+              "type": "string"
+            },
+            {
+              "id": "ni-5",
+              "name": "runtime",
+              "value": "={{ $json.body.runtime }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -2960,
+        0
+      ],
+      "id": "normalize",
+      "name": "Normalize Input"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (!input.businessId || !input.tenantId) throw new Error('businessId and tenantId required');\nconst now = new Date().toISOString();\nreturn [{ json: {\n  workflow: {\n    businessService: 'PGR67', businessId: input.businessId, tenantId: input.tenantId,\n    currentState: 'INIT', slaHours: 24, startedAt: now, status: 'ACTIVE'\n  },\n  audit: [{ action: 'APPLY', performedBy: input.citizenId, role: 'CITIZEN', timestamp: now }],\n  runtime: input.runtime || {}\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2720,
+        0
+      ],
+      "id": "state-init",
+      "name": "STATE: INIT"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst allowedRoles = ['CITIZEN','CSR','EMPLOYEE'];\nconst userRole = input.runtime?.role || 'CITIZEN';\nif (!allowedRoles.includes(userRole)) throw new Error(`Role ${userRole} not authorized for APPLY`);\nconst now = new Date().toISOString();\ninput.audit.push({ action:'APPLY', performedBy: input.runtime?.user, role: userRole, timestamp: now });\ninput.workflow.lastAction = 'APPLY';\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2480,
+        0
+      ],
+      "id": "action-apply",
+      "name": "ACTION: APPLY"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (input.workflow.currentState !== 'INIT') throw new Error(`Invalid from ${input.workflow.currentState}`);\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'PENDINGFORASSIGNMENT';\ninput.workflow.slaHours = 12;\ninput.workflow.transitionedAt = now;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2240,
+        0
+      ],
+      "id": "state-pfa1",
+      "name": "STATE: PENDINGFORASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "content": "**Wait #1**\nExecution pauses here.\nn8n returns a unique resume URL:\n`/webhook-waiting/{execId}/{waitId}`\n\nCaller must store this URL to trigger ASSIGN or REJECT later.",
+        "height": 140,
+        "width": 260,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2040,
+        -200
+      ],
+      "id": "s-wait1",
+      "name": "s-wait1"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -2000,
+        0
+      ],
+      "id": "wait-1",
+      "name": "Wait: GRO action (ASSIGN or REJECT)"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "ASSIGN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw1r1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ASSIGN"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "REJECT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw1r2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REJECT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -1760,
+        0
+      ],
+      "id": "sw1",
+      "name": "Switch: ASSIGN or REJECT"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst resume = $input.first().json;\nconst allowedRoles = ['GRO','DGRO','EMPLOYEE'];\nconst userRole = resume.body?.role || resume.role;\nconst assignedTo = resume.body?.assignedTo;\nif (!['GRO','DGRO','EMPLOYEE'].includes(userRole)) throw new Error(`Role ${userRole} not authorized for ASSIGN`);\nif (!assignedTo) throw new Error('assignedTo is required');\nconst wf = { ...resume.workflow };\nconst now = new Date().toISOString();\nconst audit = [...(resume.audit||[])];\naudit.push({ action:'ASSIGN', performedBy: resume.body?.user, role: userRole, assignedTo, timestamp: now });\nwf.lastAction = 'ASSIGN'; wf.assignedTo = assignedTo;\nreturn [{ json: { workflow: wf, audit, runtime: resume.body || {} } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1520,
+        -320
+      ],
+      "id": "action-assign",
+      "name": "ACTION: ASSIGN"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (input.workflow.currentState !== 'PENDINGFORASSIGNMENT') throw new Error(`Invalid from ${input.workflow.currentState}`);\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'PENDINGATLME';\ninput.workflow.slaHours = 12;\ninput.workflow.transitionedAt = now;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1280,
+        -320
+      ],
+      "id": "state-pal1",
+      "name": "STATE: PENDINGATLME"
+    },
+    {
+      "parameters": {
+        "content": "**Wait #2**\nExecution pauses again.\nNew resume URL generated \u2014 **different from Wait #1**.\nCaller must store the new URL.",
+        "height": 120,
+        "width": 240,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1080,
+        -500
+      ],
+      "id": "s-wait2",
+      "name": "s-wait2"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -1040,
+        -320
+      ],
+      "id": "wait-2",
+      "name": "Wait: LME action (RESOLVE or REASSIGN)"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "RESOLVE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw2r1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESOLVE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "REASSIGN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw2r2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REASSIGN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -800,
+        -320
+      ],
+      "id": "sw2",
+      "name": "Switch: RESOLVE or REASSIGN"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst userRole = input.body?.role;\nif (!['PGR_LME','EMPLOYEE'].includes(userRole)) throw new Error(`Role ${userRole} not authorized for RESOLVE`);\nconst now = new Date().toISOString();\nconst wf = { ...input.workflow };\nconst audit = [...(input.audit||[])];\naudit.push({ action:'RESOLVE', performedBy: input.body?.user, role: userRole, comment: input.body?.comment, timestamp: now });\nwf.lastAction = 'RESOLVE';\nreturn [{ json: { workflow: wf, audit, runtime: input.body || {} } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        -640
+      ],
+      "id": "action-resolve",
+      "name": "ACTION: RESOLVE"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (input.workflow.currentState !== 'PENDINGATLME') throw new Error(`Invalid from ${input.workflow.currentState}`);\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'RESOLVED';\ninput.workflow.slaHours = 12;\ninput.workflow.transitionedAt = now;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        -640
+      ],
+      "id": "state-resolved",
+      "name": "STATE: RESOLVED"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -80,
+        -640
+      ],
+      "id": "wait-3",
+      "name": "Wait: CITIZEN action (RATE or REOPEN)"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "RATE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw3r1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RATE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "REOPEN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw3r2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REOPEN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        160,
+        -640
+      ],
+      "id": "sw3",
+      "name": "Switch: RATE or REOPEN (from RESOLVED)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'CLOSEDAFTERRESOLUTION';\ninput.workflow.closedAt = now; input.workflow.status = 'CLOSED';\ndelete input.workflow.slaHours;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        -800
+      ],
+      "id": "state-car",
+      "name": "STATE: CLOSEDAFTERRESOLUTION"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c DEAD END \u2014 Loop Impossible\n\n**REOPEN** from RESOLVED should go back to **PENDINGFORASSIGNMENT**.\n\nBut this execution is already past that node.\nn8n DAG cannot go backwards.\n\n**Only fix: start a brand new execution.**\nBut then the audit trail is split across two executions.\nThe complaint's history is fragmented.",
+        "height": 220,
+        "width": 340,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        400,
+        -480
+      ],
+      "id": "s-dead1",
+      "name": "Dead End 1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst userRole = input.body?.role;\nif (!['PGR_LME','EMPLOYEE'].includes(userRole)) throw new Error(`Role ${userRole} not authorized for REASSIGN`);\nconst now = new Date().toISOString();\nconst wf = { ...input.workflow };\nconst audit = [...(input.audit||[])];\naudit.push({ action:'REASSIGN', performedBy: input.body?.user, role: userRole, timestamp: now });\nwf.lastAction = 'REASSIGN';\nreturn [{ json: { workflow: wf, audit, runtime: input.body || {} } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        -200
+      ],
+      "id": "action-reassign1",
+      "name": "ACTION: REASSIGN (from PENDINGATLME)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'PENDINGFORREASSIGNMENT';\ninput.workflow.slaHours = 12;\ninput.workflow.transitionedAt = now;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        -200
+      ],
+      "id": "state-pfr",
+      "name": "STATE: PENDINGFORREASSIGNMENT"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -80,
+        -200
+      ],
+      "id": "wait-4",
+      "name": "Wait: GRO action (REASSIGN)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst userRole = input.body?.role;\nif (!['GRO','DGRO'].includes(userRole)) throw new Error(`Role ${userRole} not authorized`);\nconst now = new Date().toISOString();\nconst wf = { ...input.workflow };\nconst audit = [...(input.audit||[])];\naudit.push({ action:'REASSIGN', performedBy: input.body?.user, role: userRole, assignedTo: input.body?.assignedTo, timestamp: now });\nwf.lastAction = 'REASSIGN'; wf.assignedTo = input.body?.assignedTo;\nreturn [{ json: { workflow: wf, audit, runtime: input.body || {} } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        -200
+      ],
+      "id": "action-reassign2",
+      "name": "ACTION: REASSIGN (from PENDINGFORREASSIGNMENT)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'PENDINGATLME';\ninput.workflow.slaHours = 12;\ninput.workflow.transitionedAt = now;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        -200
+      ],
+      "id": "state-pal2",
+      "name": "STATE: PENDINGATLME (DUPLICATE #2)"
+    },
+    {
+      "parameters": {
+        "content": "## \u26a0\ufe0f DUPLICATE STATE NODE\n\nPENDINGATLME appears **twice** because the REASSIGN loop (PENDINGATLME \u2192 PENDINGFORREASSIGNMENT \u2192 PENDINGATLME) cannot be represented as a cycle.\n\nThis duplicate still needs its own Wait node, Switch, and downstream branches \u2014 **doubling the workflow size** for each loop.",
+        "height": 200,
+        "width": 340,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -200
+      ],
+      "id": "s-dup1",
+      "name": "Duplicate Warning"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst resume = $input.first().json;\nconst userRole = resume.body?.role;\nif (!['GRO','DGRO','EMPLOYEE'].includes(userRole)) throw new Error(`Role ${userRole} not authorized for REJECT`);\nif (!resume.body?.comment) throw new Error('Rejection reason required');\nconst now = new Date().toISOString();\nconst wf = { ...resume.workflow };\nconst audit = [...(resume.audit||[])];\naudit.push({ action:'REJECT', performedBy: resume.body?.user, role: userRole, comment: resume.body?.comment, timestamp: now });\nwf.lastAction = 'REJECT'; wf.rejectedReason = resume.body?.comment;\nreturn [{ json: { workflow: wf, audit, runtime: resume.body || {} } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1520,
+        320
+      ],
+      "id": "action-reject",
+      "name": "ACTION: REJECT"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'REJECTED';\ninput.workflow.slaHours = 12;\ninput.workflow.transitionedAt = now;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1280,
+        320
+      ],
+      "id": "state-rejected",
+      "name": "STATE: REJECTED"
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -1040,
+        320
+      ],
+      "id": "wait-5",
+      "name": "Wait: CITIZEN action (REOPEN or RATE)"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "REOPEN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw4r1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REOPEN"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "RATE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "sw4r2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RATE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -800,
+        320
+      ],
+      "id": "sw4",
+      "name": "Switch: REOPEN or RATE (from REJECTED)"
+    },
+    {
+      "parameters": {
+        "content": "## \u274c DEAD END \u2014 Loop Impossible\n\n**REOPEN** from REJECTED should go back to **PENDINGFORASSIGNMENT**.\n\nSame problem as REOPEN from RESOLVED.\n\nFixing this requires starting a **new execution** \u2014 splitting the complaint's audit trail across multiple executions.",
+        "height": 200,
+        "width": 320,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        160
+      ],
+      "id": "s-dead2",
+      "name": "Dead End 2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst now = new Date().toISOString();\nconst wf = { ...input.workflow };\nconst audit = [...(input.audit||[])];\naudit.push({ action:'RATE', performedBy: input.body?.user, role: 'CITIZEN', rating: input.body?.rating, timestamp: now });\nwf.lastAction = 'RATE';\nreturn [{ json: { workflow: wf, audit } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        480
+      ],
+      "id": "action-rate2",
+      "name": "ACTION: RATE (from REJECTED)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst now = new Date().toISOString();\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = 'CLOSEDAFTERREJECTION';\ninput.workflow.closedAt = now; input.workflow.status = 'CLOSED';\ndelete input.workflow.slaHours;\nreturn [{ json: input }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        480
+      ],
+      "id": "state-caj",
+      "name": "STATE: CLOSEDAFTERREJECTION"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ResponseInfo: { status: 'successful' }, ProcessInstance: { businessId: $json.workflow.businessId, currentState: $json.workflow.currentState, lastAction: $json.workflow.lastAction } }) }}"
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        640,
+        -800
+      ],
+      "id": "respond",
+      "name": "Respond: Success"
+    }
+  ],
+  "connections": {
+    "POST /pgr/complaints/_create": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "STATE: INIT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: INIT": {
+      "main": [
+        [
+          {
+            "node": "ACTION: APPLY",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: APPLY": {
+      "main": [
+        [
+          {
+            "node": "STATE: PENDINGFORASSIGNMENT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PENDINGFORASSIGNMENT": {
+      "main": [
+        [
+          {
+            "node": "Wait: GRO action (ASSIGN or REJECT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: GRO action (ASSIGN or REJECT)": {
+      "main": [
+        [
+          {
+            "node": "Switch: ASSIGN or REJECT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: ASSIGN or REJECT": {
+      "main": [
+        [
+          {
+            "node": "ACTION: ASSIGN",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REJECT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: ASSIGN": {
+      "main": [
+        [
+          {
+            "node": "STATE: PENDINGATLME",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PENDINGATLME": {
+      "main": [
+        [
+          {
+            "node": "Wait: LME action (RESOLVE or REASSIGN)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: LME action (RESOLVE or REASSIGN)": {
+      "main": [
+        [
+          {
+            "node": "Switch: RESOLVE or REASSIGN",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: RESOLVE or REASSIGN": {
+      "main": [
+        [
+          {
+            "node": "ACTION: RESOLVE",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REASSIGN (from PENDINGATLME)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: RESOLVE": {
+      "main": [
+        [
+          {
+            "node": "STATE: RESOLVED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: RESOLVED": {
+      "main": [
+        [
+          {
+            "node": "Wait: CITIZEN action (RATE or REOPEN)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: CITIZEN action (RATE or REOPEN)": {
+      "main": [
+        [
+          {
+            "node": "Switch: RATE or REOPEN (from RESOLVED)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: RATE or REOPEN (from RESOLVED)": {
+      "main": [
+        [
+          {
+            "node": "STATE: CLOSEDAFTERRESOLUTION",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "STATE: CLOSEDAFTERRESOLUTION": {
+      "main": [
+        [
+          {
+            "node": "Respond: Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REASSIGN (from PENDINGATLME)": {
+      "main": [
+        [
+          {
+            "node": "STATE: PENDINGFORREASSIGNMENT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PENDINGFORREASSIGNMENT": {
+      "main": [
+        [
+          {
+            "node": "Wait: GRO action (REASSIGN)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: GRO action (REASSIGN)": {
+      "main": [
+        [
+          {
+            "node": "ACTION: REASSIGN (from PENDINGFORREASSIGNMENT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REASSIGN (from PENDINGFORREASSIGNMENT)": {
+      "main": [
+        [
+          {
+            "node": "STATE: PENDINGATLME (DUPLICATE #2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REJECT": {
+      "main": [
+        [
+          {
+            "node": "STATE: REJECTED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: REJECTED": {
+      "main": [
+        [
+          {
+            "node": "Wait: CITIZEN action (REOPEN or RATE)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: CITIZEN action (REOPEN or RATE)": {
+      "main": [
+        [
+          {
+            "node": "Switch: REOPEN or RATE (from REJECTED)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: REOPEN or RATE (from REJECTED)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "ACTION: RATE (from REJECTED)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: RATE (from REJECTED)": {
+      "main": [
+        [
+          {
+            "node": "STATE: CLOSEDAFTERREJECTION",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": null
+}

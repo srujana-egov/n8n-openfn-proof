@@ -1,0 +1,1185 @@
+{
+  "name": "PGR67 \u2014 Native n8n Attempt",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE NODE \u2014 INIT (Workflow Entry)\n// ===================================================\n\n// Input from webhook / API\nconst input = $input.first()?.json || {};\n\n// UI Parameters\nconst stateName = 'INIT';\nconst description = 'Complaint created';\nconst slaHours = 24;\nconst serviceForm = 'PGRComplaintForm';\nconst triggerNotification = 'PGR_CREATE';\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// Mandatory validations\nif (!input.tenantId || !input.businessId) {\n  throw new Error('tenantId and businessId are required');\n}\n\n// Build workflow context\nconst workflowContext = {\n  workflow: {\n    businessService: 'PGR',\n    businessId: input.businessId,\n    tenantId: input.tenantId,\n\n    previousState: null,\n    currentState: stateName,\n    stateType: 'START',\n\n    description,\n    slaHours,\n    startedAt: now,\n    status: 'ACTIVE'\n  },\n\n  citizen: {\n    id: input.citizenId || null,\n    channel: input.channel || 'WEB'\n  },\n\n  ui: {\n    serviceForm,\n    checklists: []\n  },\n\n  events: {\n    triggerNotification\n  },\n\n  audit: [\n    {\n      action: 'APPLY',\n      performedBy: input.citizenId || 'SYSTEM',\n      role: 'CITIZEN',\n      timestamp: now\n    }\n  ],\n\n  meta: {\n    module: 'PGR',\n    version: 1\n  }\n};\n\nreturn [\n  {\n    json: workflowContext\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1488,
+        240
+      ],
+      "id": "7b57747c-aa5d-4314-b086-263e70db3d0e",
+      "name": "STATE: INIT"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// APPLY Action Config\n// --------------------\n\nconst actionName = 'APPLY';\nconst description = 'Complaint submitted by citizen';\n\nconst allowedRoles = ['CITIZEN', 'CSR'];\nconst allowedStates = ['INIT'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || input.citizen?.id || null;\nconst userRole = input.runtime?.role || 'CITIZEN';\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(\n    `Invalid state transition from ${input.workflow.currentState}`\n  );\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for APPLY`);\n}\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\ninput.workflow.submittedAt = now;\ninput.workflow.submittedBy = performedBy;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [\n  {\n    json: input\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1312,
+        240
+      ],
+      "id": "f1e3f1f4-07ef-44da-8cb6-d85664149832",
+      "name": "ACTION: APPLY"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: PENDINGFORASSIGNMENT (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'PENDINGFORASSIGNMENT';\nconst description = 'Pending for assignment by GRO';\nconst slaHours = 12;\nconst allowedFromStates = ['INIT'];\nconst checklists = ['Complaint Verification Checklist'];\nconst triggerNotification = 'PGR_PENDING_ASSIGNMENT';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1088,
+        240
+      ],
+      "id": "6992cbb4-7ba5-4774-9f2d-b37f371d22e1",
+      "name": "STATE: PROCESS: PENDINGFORASSIGNMENT1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// ASSIGN Action Config\n// --------------------\n\nconst actionName = 'ASSIGN';\nconst description = 'Complaint assigned by GRO';\n\nconst allowedRoles = ['GRO'];\nconst allowedStates = ['PENDINGFORASSIGNMENT'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst assignedTo = input.runtime?.assignedTo || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for ASSIGN`);\n}\n\nif (!assignedTo) {\n  throw new Error('assignedTo (LME user id) is required');\n}\n\n// --------------------\n// Assignment Metadata\n// --------------------\n\ninput.workflow.assignedTo = assignedTo;\ninput.workflow.assignedBy = performedBy;\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  assignedTo,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -848,
+        160
+      ],
+      "id": "575580e5-ff13-4fac-9d92-bf1bd4e7831d",
+      "name": "ACTION: ASSIGN1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// REJECT Action Config\n// --------------------\n\nconst actionName = 'REJECT';\nconst description = 'Complaint rejected by GRO';\n\nconst allowedRoles = ['GRO'];\nconst allowedStates = ['PENDINGFORASSIGNMENT'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for REJECT`);\n}\n\nif (!comment) {\n  throw new Error('Rejection reason is mandatory');\n}\n\n// --------------------\n// Rejection Metadata\n// --------------------\n\ninput.workflow.rejectedBy = performedBy;\ninput.workflow.rejectedReason = comment;\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -848,
+        320
+      ],
+      "id": "7eb2ab8d-98b1-4581-9f5e-5b73ee5fb2c4",
+      "name": "ACTION: REJECT1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: PENDINGATLME (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'PENDINGATLME';\nconst description = 'Pending at LME for resolution';\nconst slaHours = 12;\nconst allowedFromStates = ['PENDINGFORASSIGNMENT'];\nconst checklists = ['Field Inspection Checklist'];\nconst triggerNotification = 'PGR_PENDING_AT_LME';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        160
+      ],
+      "id": "27b3caed-c0d1-4872-b023-7db2ab274b7a",
+      "name": "STATE: PROCESS: PENDINGATLME1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// RESOLVE Action Config\n// --------------------\n\nconst actionName = 'RESOLVE';\nconst description = 'Complaint resolved by LME';\n\nconst allowedRoles = ['LME', 'CSR'];\nconst allowedStates = ['PENDINGATLME'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for RESOLVE`);\n}\n\nif (!comment) {\n  throw new Error('Resolution comment is required');\n}\n\n// --------------------\n// Resolution Metadata\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.workflow.resolvedBy = performedBy;\ninput.workflow.resolvedAt = now;\ninput.workflow.resolutionComment = comment;\n\n// --------------------\n// Audit Trail\n// --------------------\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        80
+      ],
+      "id": "08c71971-36a2-4466-a999-228e23018221",
+      "name": "ACTION: RESOLVE1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// REASSIGN Action Config\n// --------------------\n\nconst actionName = 'REASSIGN';\nconst description = 'Complaint sent back for reassignment';\n\nconst allowedRoles = ['LME'];\nconst allowedStates = ['PENDINGATLME'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for REASSIGN`);\n}\n\nif (!comment) {\n  throw new Error('Reassign reason is required');\n}\n\n// --------------------\n// Reassign Metadata\n// --------------------\n\ninput.workflow.reassignRequestedBy = performedBy;\ninput.workflow.reassignReason = comment;\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        224
+      ],
+      "id": "5e217676-f1c0-4ea1-9cbc-7a69fae2cdad",
+      "name": "ACTION: REASSIGN1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: RESOLVED (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'RESOLVED';\nconst description = 'Complaint resolved by LME';\nconst slaHours = 12;\nconst allowedFromStates = ['PENDINGATLME'];\nconst checklists = [];\nconst triggerNotification = 'PGR_RESOLVED';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        80
+      ],
+      "id": "57f168c7-eb25-411e-90ac-c0da938e00eb",
+      "name": "STATE: PROCESS: RESOLVED1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// RATE Action Config\n// --------------------\n\nconst actionName = 'RATE';\nconst description = 'Citizen rated and closed complaint';\n\nconst allowedRoles = ['CITIZEN', 'CSR'];\nconst allowedStates = ['RESOLVED', 'REJECTED'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst rating = input.runtime?.rating || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for RATE`);\n}\n\nif (!rating || rating < 1 || rating > 5) {\n  throw new Error('Rating must be between 1 and 5');\n}\n\n// --------------------\n// Rating Metadata\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.workflow.rating = rating;\ninput.workflow.ratingComment = comment || null;\ninput.workflow.ratedBy = performedBy;\ninput.workflow.ratedAt = now;\n\n// --------------------\n// Audit Trail\n// --------------------\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  rating,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1191f068-5d86-486f-a171-138d73b8906d",
+      "name": "ACTION: RATE1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// REOPEN Action Config\n// --------------------\n\nconst actionName = 'REOPEN';\nconst description = 'Complaint reopened by citizen';\n\nconst allowedRoles = ['CITIZEN', 'CSR'];\nconst allowedStates = ['RESOLVED', 'REJECTED'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for REOPEN`);\n}\n\nif (!comment) {\n  throw new Error('Reopen reason is required');\n}\n\n// --------------------\n// Reopen Metadata\n// --------------------\n\ninput.workflow.reopenedBy = performedBy;\ninput.workflow.reopenReason = comment;\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ],
+      "id": "0699ce94-0cfe-4bf4-aa9b-8aa3527e4e32",
+      "name": "ACTION: REOPEN1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: CLOSEDAFTERRESOLUTION (PGR END STATE)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'CLOSEDAFTERRESOLUTION';\nconst description = 'Complaint closed after successful resolution';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\n// Ensure coming from correct state\nif (input.workflow.currentState !== 'RESOLVED') {\n  throw new Error('CLOSEDAFTERRESOLUTION allowed only from RESOLVED');\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// Final State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'END';\ninput.workflow.description = description;\ninput.workflow.closedAt = now;\ninput.workflow.status = 'CLOSED';\n\n// SLA is no longer applicable\ndelete input.workflow.slaHours;\n\n// --------------------\n// Event Trigger (Optional)\n// --------------------\n\ninput.events = input.events || {};\ninput.events.triggerNotification = 'PGR_CLOSED_AFTER_RESOLUTION';\n\n// --------------------\n// Return Final Context\n// --------------------\n\nreturn [\n  {\n    json: input\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "b1967f21-6485-4671-bca4-f9da77816e39",
+      "name": "STATE: END: CLOSEDAFTERRESOLUTION1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: PENDINGFORASSIGNMENT (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'PENDINGFORASSIGNMENT';\nconst description = 'Pending for assignment by GRO';\nconst slaHours = 12;\nconst allowedFromStates = ['RESOLVED'];\nconst checklists = ['Complaint Verification Checklist'];\nconst triggerNotification = 'PGR_PENDING_ASSIGNMENT';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        160
+      ],
+      "id": "62b765cf-b72e-48fc-a113-df2e821d476e",
+      "name": "STATE: PROCESS: PENDINGFORASSIGNMENT2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: PENDINGFORREASSIGNMENT (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'PENDINGFORREASSIGNMENT';\nconst description = 'Pending for reassignment by GRO';\nconst slaHours = 12;\nconst allowedFromStates = ['PENDINGATLME'];\nconst checklists = ['Reassignment Review Checklist'];\nconst triggerNotification = 'PGR_PENDING_REASSIGNMENT';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        240
+      ],
+      "id": "925488e8-5aa0-4f21-9d16-9bc6bee6c1ae",
+      "name": "STATE: PROCESS: PENDINGFORREASSIGNMENT1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// REASSIGN Action Config\n// --------------------\n\nconst actionName = 'REASSIGN';\nconst description = 'Complaint sent back for reassignment';\n\nconst allowedRoles = ['LME'];\nconst allowedStates = ['PENDINGATLME'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for REASSIGN`);\n}\n\nif (!comment) {\n  throw new Error('Reassign reason is required');\n}\n\n// --------------------\n// Reassign Metadata\n// --------------------\n\ninput.workflow.reassignRequestedBy = performedBy;\ninput.workflow.reassignReason = comment;\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        336
+      ],
+      "id": "99067e39-e98c-4dba-9a73-f197a69f4fec",
+      "name": "ACTION: REASSIGN2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: PENDINGATLME (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'PENDINGATLME';\nconst description = 'Pending at LME for resolution';\nconst slaHours = 12;\nconst allowedFromStates = ['PENDINGFORREASSIGNMENT'];\nconst checklists = ['Field Inspection Checklist'];\nconst triggerNotification = 'PGR_PENDING_AT_LME';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        336
+      ],
+      "id": "eeea4270-cd2f-4d2a-bcc9-931b091414bd",
+      "name": "STATE: PROCESS: PENDINGATLME2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: REJECTED (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'REJECTED';\nconst description = 'Complaint rejected by GRO';\nconst slaHours = 12;\nconst allowedFromStates = ['PENDINGFORASSIGNMENT'];\nconst checklists = [];\nconst triggerNotification = 'PGR_REJECTED';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        352
+      ],
+      "id": "e6b4b8e5-7673-4b4f-9678-a425d37d152a",
+      "name": "STATE: PROCESS: REJECTED1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// RATE Action Config\n// --------------------\n\nconst actionName = 'RATE';\nconst description = 'Citizen rated and closed complaint';\n\nconst allowedRoles = ['CITIZEN', 'CSR'];\nconst allowedStates = ['RESOLVED', 'REJECTED'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst rating = input.runtime?.rating || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for RATE`);\n}\n\nif (!rating || rating < 1 || rating > 5) {\n  throw new Error('Rating must be between 1 and 5');\n}\n\n// --------------------\n// Rating Metadata\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.workflow.rating = rating;\ninput.workflow.ratingComment = comment || null;\ninput.workflow.ratedBy = performedBy;\ninput.workflow.ratedAt = now;\n\n// --------------------\n// Audit Trail\n// --------------------\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  rating,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        448
+      ],
+      "id": "1205c908-19ba-4417-9381-f77fafda786b",
+      "name": "ACTION: RATE2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\n// --------------------\n// REOPEN Action Config\n// --------------------\n\nconst actionName = 'REOPEN';\nconst description = 'Complaint reopened by citizen';\n\nconst allowedRoles = ['CITIZEN', 'CSR'];\nconst allowedStates = ['RESOLVED', 'REJECTED'];\nconst allowComments = true;\n\n// Runtime\nconst performedBy = input.runtime?.user || null;\nconst userRole = input.runtime?.role || null;\nconst comment = input.runtime?.comment || null;\n\n// --------------------\n// Validations\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\nif (!allowedStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid state transition from ${input.workflow.currentState}`);\n}\n\nif (!allowedRoles.includes(userRole)) {\n  throw new Error(`Role ${userRole} not authorized for REOPEN`);\n}\n\nif (!comment) {\n  throw new Error('Reopen reason is required');\n}\n\n// --------------------\n// Reopen Metadata\n// --------------------\n\ninput.workflow.reopenedBy = performedBy;\ninput.workflow.reopenReason = comment;\n\n// --------------------\n// Audit Trail\n// --------------------\n\nconst now = new Date().toISOString();\n\ninput.audit = input.audit || [];\n\ninput.audit.push({\n  action: actionName,\n  description,\n  performedBy,\n  role: userRole,\n  comment,\n  timestamp: now\n});\n\n// --------------------\n// Workflow Metadata\n// --------------------\n\ninput.workflow.lastAction = actionName;\ninput.workflow.lastActionAt = now;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        624
+      ],
+      "id": "ae2db873-839d-41b8-b0ad-c10efc129046",
+      "name": "ACTION: REOPEN2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: CLOSEDAFTERREJECTION (PGR END STATE)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'CLOSEDAFTERREJECTION';\nconst description = 'Complaint closed after rejection';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) {\n  throw new Error('Workflow missing');\n}\n\n// Ensure coming from correct state\nif (input.workflow.currentState !== 'REJECTED') {\n  throw new Error('CLOSEDAFTERREJECTION allowed only from REJECTED');\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// Final State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'END';\ninput.workflow.description = description;\ninput.workflow.closedAt = now;\ninput.workflow.status = 'CLOSED';\n\n// SLA not needed anymore\ndelete input.workflow.slaHours;\n\n// --------------------\n// Event Trigger (Optional)\n// --------------------\n\ninput.events = input.events || {};\ninput.events.triggerNotification = 'PGR_CLOSED_AFTER_REJECTION';\n\n// --------------------\n// Return Final Context\n// --------------------\n\nreturn [\n  {\n    json: input\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        448
+      ],
+      "id": "4d62a21b-3a5a-4663-abfc-3b70ad020d97",
+      "name": "STATE: END: CLOSEDAFTERREJECTION1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================\n// STATE: PENDINGFORASSIGNMENT (PGR)\n// ===================================================\n\nconst input = $input.first().json;\n\n// Config\nconst stateName = 'PENDINGFORASSIGNMENT';\nconst description = 'Pending for assignment by GRO';\nconst slaHours = 12;\nconst allowedFromStates = ['REJECTED'];\nconst checklists = ['Complaint Verification Checklist'];\nconst triggerNotification = 'PGR_PENDING_ASSIGNMENT';\n\n// --------------------\n// Validation\n// --------------------\n\nif (!input.workflow) throw new Error('Workflow missing');\n\nif (!allowedFromStates.includes(input.workflow.currentState)) {\n  throw new Error(`Invalid transition from ${input.workflow.currentState}`);\n}\n\n// Timestamp\nconst now = new Date().toISOString();\n\n// --------------------\n// State Transition\n// --------------------\n\ninput.workflow.previousState = input.workflow.currentState;\ninput.workflow.currentState = stateName;\ninput.workflow.stateType = 'PROCESS';\ninput.workflow.description = description;\ninput.workflow.slaHours = slaHours;\ninput.workflow.transitionedAt = now;\ninput.workflow.status = 'ACTIVE';\n\n// --------------------\n// UI + Events\n// --------------------\n\ninput.ui.checklists = checklists;\ninput.events.triggerNotification = triggerNotification;\n\n// --------------------\n// Return\n// --------------------\n\nreturn [{ json: input }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        624
+      ],
+      "id": "10ff1957-b5a6-4882-b0c6-50522f2ed3e9",
+      "name": "STATE: PROCESS: PENDINGFORASSIGNMENT3"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "workflow/execute",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -2672,
+        992
+      ],
+      "id": "82a2970e-9dc2-44c8-bc6b-6ec6ab80e5e9",
+      "name": "Receive Workflow Event - Postman Call",
+      "webhookId": "63205286-af8a-4f77-a9ca-2120b3f9bd07"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"processId\": \"{{ $json.body.processId }}\",\n  \"entityId\": \"{{ $json.body.entityId }}\",\n  \"action\": \"{{ $json.body.action }}\",\n  \"currentState\": \"{{ $json.body.currentState }}\",\n  \"tenantId\": \"{{ $json.body.tenantId }}\",\n  \"roles\": {{ $json.body.roles || [] }},\n  \"comment\": \"{{ $json.body.comment }}\",\n  \"attributes\": {{ $json.body.attributes || {} }}\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -2448,
+        992
+      ],
+      "id": "bc2d0bc8-e937-40ed-aae4-7260d0bc839c",
+      "name": "Normalize Input Payload"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "=const input = $input.first().json;\n\nreturn [{\n  json: {\n    ResponseInfo: {\n      apiId: \"workflow\",\n      ver: \"1.0\",\n      ts: new Date().toISOString(),\n      status: \"successful\"\n    },\n    ProcessInstances: [\n      {\n        processId: input.workflow.businessService,\n        entityId: input.workflow.businessId,\n        action: input.workflow.lastAction,\n        state: input.workflow.currentState,\n        tenantId: input.workflow.tenantId,\n        sla: input.workflow.slaHours\n      }\n    ]\n  }\n}];\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -192,
+        1904
+      ],
+      "id": "14aa27d0-8766-44b0-89cd-b40c261ba16e",
+      "name": "Build Success Response"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"ResponseInfo\": {\n    \"apiId\": \"workflow\",\n    \"ver\": \"1.0\",\n    \"ts\": \"2026-01-16T01:20:00.000Z\",\n    \"status\": \"failed\"\n  },\n  \"error\": {\n    \"code\": \"WF_INVALID_ACTION\",\n    \"message\": \"Action ASSIGN is not allowed from state RESOLVED\",\n    \"recoverable\": false,\n    \"retryAfter\": null\n  }\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -192,
+        2096
+      ],
+      "id": "af9335e4-d125-419a-b225-5d830502cf2f",
+      "name": "Build Error Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"ResponseInfo\": {\n    \"apiId\": \"pgr-workflow\",\n    \"ver\": \"1.0\",\n    \"ts\": \"{{ $now }}\",\n    \"status\": \"successful\"\n  },\n  \"ProcessInstances\": [\n    {\n      \"processId\": \"{{ $json.ProcessInstances[0].processId }}\",\n      \"entityId\": \"{{ $json.ProcessInstances[0].entityId }}\",\n      \"action\": \"{{ $json.ProcessInstances[0].action }}\",\n      \"state\": \"{{ $json.ProcessInstances[0].state }}\",\n      \"tenantId\": \"{{ $json.ProcessInstances[0].tenantId }}\",\n      \"sla\": \"{{ $json.ProcessInstances[0].sla }}\"\n    }\n  ]\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        32,
+        1904
+      ],
+      "id": "18e2037d-51ee-4725-90f9-9d32e0faf0e5",
+      "name": "Send Workflow Response"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "INIT::APPLY \u2192 ACTION: APPLY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e36f74b2-b1e3-407b-8819-7ccc324fba50"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "cee28321-c058-41c0-b1bc-a3794dc7f79a",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "PENDINGFORASSIGNMENT::ASSIGN \u2192 ACTION: ASSIGN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c82a3065-6890-4f43-89fa-0edd2888b19c",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "PENDINGFORASSIGNMENT::REJECT \u2192 ACTION: REJECT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "f384d675-c6bd-4277-bb5e-b51642a31871",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "PENDINGATLME::RESOLVE \u2192 ACTION: RESOLVE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "bc792332-e9ae-48b4-bef6-95267a735a98",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "PENDINGATLME::REASSIGN \u2192 ACTION: REASSIGN1",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "961772d2-4253-4031-a3df-6f8170d7146e",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "PENDINGFORREASSIGNMENT::REASSIGN \u2192 ACTION: REASSIGN2",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "429e8cbc-f292-4058-9740-78d88d37d6ce",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "RESOLVED::REOPEN \u2192 ACTION: REOPEN1",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ef88c596-abee-4d9e-83a3-f30799f2c3da",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "REJECTED::REOPEN \u2192 ACTION: REOPEN2",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ab0efd24-1eb2-4e2a-98f2-46206ef502a4",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "RESOLVED::RATE \u2192 ACTION: RATE1",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "0541eac4-a62c-48b4-aae9-863fa97fe7c3",
+                    "leftValue": "={{$json.workflow.currentState + '::' + $json.action}}",
+                    "rightValue": "REJECTED::RATE \u2192 ACTION: RATE2",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -2176,
+        864
+      ],
+      "id": "35b5bf26-5033-40b8-a4f2-f4c80cb7feb7",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch",
+        "numberInputs": 10
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -1424,
+        1472
+      ],
+      "id": "b70fd673-bcae-421b-b67b-f20282cac87b",
+      "name": "Merge"
+    }
+  ],
+  "connections": {
+    "STATE: INIT": {
+      "main": [
+        [
+          {
+            "node": "ACTION: APPLY",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: APPLY": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: PENDINGFORASSIGNMENT1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: PENDINGFORASSIGNMENT1": {
+      "main": [
+        [
+          {
+            "node": "ACTION: ASSIGN1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ACTION: REJECT1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: ASSIGN1": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: PENDINGATLME1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REJECT1": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: REJECTED1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: PENDINGATLME1": {
+      "main": [
+        [
+          {
+            "node": "ACTION: RESOLVE1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ACTION: REASSIGN1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: RESOLVE1": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: RESOLVED1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REASSIGN1": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: PENDINGFORREASSIGNMENT1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: RESOLVED1": {
+      "main": [
+        [
+          {
+            "node": "ACTION: RATE1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ACTION: REOPEN1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: RATE1": {
+      "main": [
+        [
+          {
+            "node": "STATE: END: CLOSEDAFTERRESOLUTION1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REOPEN1": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: PENDINGFORASSIGNMENT2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: END: CLOSEDAFTERRESOLUTION1": {
+      "main": [
+        [
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: PENDINGFORASSIGNMENT2": {
+      "main": [
+        [
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: PENDINGFORREASSIGNMENT1": {
+      "main": [
+        [
+          {
+            "node": "ACTION: REASSIGN2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REASSIGN2": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: PENDINGATLME2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: PENDINGATLME2": {
+      "main": [
+        [
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: REJECTED1": {
+      "main": [
+        [
+          {
+            "node": "ACTION: RATE2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ACTION: REOPEN2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: RATE2": {
+      "main": [
+        [
+          {
+            "node": "STATE: END: CLOSEDAFTERREJECTION1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ACTION: REOPEN2": {
+      "main": [
+        [
+          {
+            "node": "STATE: PROCESS: PENDINGFORASSIGNMENT3",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: END: CLOSEDAFTERREJECTION1": {
+      "main": [
+        [
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "STATE: PROCESS: PENDINGFORASSIGNMENT3": {
+      "main": [
+        [
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Workflow Event - Postman Call": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input Payload": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Success Response": {
+      "main": [
+        [
+          {
+            "node": "Send Workflow Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Response": {
+      "main": [
+        [
+          {
+            "node": "Send Workflow Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "ACTION: APPLY",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ACTION: ASSIGN1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REJECT1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ],
+        [
+          {
+            "node": "ACTION: RESOLVE1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REASSIGN1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 4
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REASSIGN2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 5
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REOPEN1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 6
+          }
+        ],
+        [
+          {
+            "node": "ACTION: REOPEN2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 7
+          }
+        ],
+        [
+          {
+            "node": "ACTION: RATE1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 8
+          }
+        ],
+        [
+          {
+            "node": "ACTION: RATE2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 9
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Build Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": null
+}
